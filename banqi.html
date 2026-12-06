@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>半盘翻棋 · 暗棋 (Banqi Online)</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+  * { box-sizing: border-box; user-select: none; }
+  body { margin: 0; min-height: 100vh; background: #1e293b; color: #f8fafc; font-family: "Microsoft YaHei", sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 12px; }
+  button, input { font-family: inherit; border: none; border-radius: 10px; font-weight: bold; }
+  button { cursor: pointer; transition: 0.15s; }
+  button:active { transform: scale(0.96); }
+
+  .card { background: #fff; color: #1e293b; border-radius: 22px; padding: 28px 24px; width: 100%; max-width: 420px; text-align: center; box-shadow: 0 20px 45px rgba(0,0,0,0.4); }
+  .card h1 { margin: 0 0 8px; font-size: 25px; }
+  .card p { margin: 0 0 18px; color: #64748b; font-size: 14px; }
+  .google-btn { width: 100%; display: flex; align-items: center; justify-content: center; gap: 10px; padding: 14px; font-size: 16px; background: #fff; color: #1e293b; border: 2px solid #cbd5e1; }
+  .primary-btn { width: 100%; padding: 14px; font-size: 17px; background: #b91c1c; color: #fff; margin-bottom: 12px; }
+  .join-row { display: flex; gap: 8px; margin-bottom: 12px; }
+  .join-row input { flex: 1; padding: 12px; font-size: 18px; text-align: center; border: 2px solid #cbd5e1; text-transform: uppercase; letter-spacing: 3px; }
+  .join-row button { padding: 0 20px; background: #0f172a; color: #fff; font-size: 16px; }
+  .switch-link { display: inline-block; margin-top: 8px; font-size: 13px; color: #2563eb; text-decoration: none; font-weight: bold; }
+  .msg { margin-top: 10px; font-size: 13px; color: #dc2626; min-height: 18px; }
+  .user-pill { display: inline-flex; align-items: center; gap: 8px; background: #f1f5f9; padding: 5px 12px; border-radius: 99px; font-size: 12px; color: #475569; margin-bottom: 16px; }
+  .user-pill button { background: #fee2e2; color: #b91c1c; padding: 2px 8px; font-size: 11px; border-radius: 99px; }
+
+  #game-view { display: none; flex-direction: column; align-items: center; gap: 10px; width: 100%; max-width: 560px; }
+  .top-bar { width: 100%; display: flex; justify-content: space-between; align-items: center; background: rgba(255,255,255,0.1); padding: 8px 14px; border-radius: 12px; font-size: 14px; }
+  .top-bar button { padding: 6px 12px; font-size: 13px; background: #334155; color: #fff; }
+  .player-bar { width: 100%; display: flex; justify-content: space-between; align-items: center; padding: 8px 14px; border-radius: 12px; background: rgba(15,23,42,0.7); border: 2px solid transparent; }
+  .player-bar.active-turn { border-color: #facc15; background: rgba(250,204,21,0.15); }
+  .tag-red { background: #dc2626; color: #fff; padding: 2px 8px; border-radius: 6px; font-size: 12px; }
+  .tag-black { background: #0f172a; color: #fff; border: 1px solid #64748b; padding: 2px 8px; border-radius: 6px; font-size: 12px; }
+
+  /* 4x8 Half Board */
+  #board { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; background: #b45309; padding: 12px; border-radius: 16px; border: 5px solid #78350f; width: min(94vw, 520px); box-shadow: 0 18px 40px rgba(0,0,0,0.55); }
+  .cell { aspect-ratio: 1; background: #fde68a; border-radius: 10px; display: flex; align-items: center; justify-content: center; cursor: pointer; position: relative; box-shadow: inset 0 0 0 2px #d97706; }
+  .piece { width: 86%; height: 86%; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: clamp(18px, 4.5vw, 26px); font-weight: 900; box-shadow: 0 4px 6px rgba(0,0,0,0.45), inset 0 2px 3px rgba(255,255,255,0.6); }
+  .piece.hidden { background: radial-gradient(circle at 35% 35%, #15803d, #14532d); border: 2.5px solid #bbf7d0; color: #bbf7d0; font-size: 16px; }
+  .piece.red { background: radial-gradient(circle at 35% 35%, #fffbeb, #fef08a); color: #b91c1c; border: 2.5px solid #b91c1c; }
+  .piece.black { background: radial-gradient(circle at 35% 35%, #f8fafc, #e2e8f0); color: #0f172a; border: 2.5px solid #0f172a; }
+  .piece.selected { box-shadow: 0 0 0 4px #22c55e, 0 6px 12px rgba(0,0,0,0.5); transform: scale(1.06); }
+  .cell.last-move { box-shadow: inset 0 0 0 3px #3b82f6; }
+  #banner { font-size: 16px; font-weight: bold; color: #facc15; min-height: 24px; text-align: center; }
+</style>
+</head>
+<body>
+
+<div id="login-view" class="card">
+  <h1>🀄 半盘翻棋 · 暗棋</h1>
+  <p id="login-sub">正在检查登录状态...</p>
+  <button id="google-btn" class="google-btn" type="button" style="display:none;" onclick="signIn()">
+    <span style="font-weight:900; color:#4285F4; font-size:20px;">G</span>
+    <span>使用 Google 账号登录</span>
+  </button>
+  <div id="login-msg" class="msg"></div>
+</div>
+
+<div id="lobby-view" class="card" style="display:none;">
+  <div class="user-pill">
+    <span id="lobby-email"></span>
+    <button type="button" onclick="signOut()">退出</button>
+  </div>
+  <h1>🀄 半盘翻棋 (4×8 暗棋)</h1>
+  <p>32枚棋子背面朝上随机排列，翻子定色，小兵可吃帅！</p>
+  <button class="primary-btn" type="button" onclick="createRoom()">➕ 创建半盘暗棋房间</button>
+  <div class="join-row">
+    <input id="room-input" maxlength="4" placeholder="输入4位房号">
+    <button type="button" onclick="joinRoom()">加入</button>
+  </div>
+  <a class="switch-link" href="./index.html">⬅️ 返回完整版中国象棋</a>
+  <div id="lobby-msg" class="msg"></div>
+</div>
+
+<div id="game-view">
+  <div class="top-bar">
+    <span>暗棋房号：<strong id="room-code-text" style="color:#facc15; letter-spacing:2px;"></strong></span>
+    <div style="display:flex; gap:6px;">
+      <button type="button" onclick="copyInvite()">📋 邀请</button>
+      <button type="button" onclick="leaveRoom()">退出</button>
+    </div>
+  </div>
+  <div id="top-player" class="player-bar"><span id="top-name">等待对手加入...</span><span id="top-tag"></span></div>
+  <div id="board"></div>
+  <div id="bottom-player" class="player-bar"><span id="bottom-name"></span><span id="bottom-tag"></span></div>
+  <div id="banner"></div>
+</div>
+<script>
+// === 1. SUPABASE INIT & AUTH ===
+var SUPABASE_URL = "https://" + "imkwgassuxskrjgpryxm.supabase.co";
+var SUPABASE_KEY = "sb_publishable_uvWW82BFaZE21WpzZ3uCZQ_NPbvKf5L";
+var sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+var currentUser = null, currentRoom = null, gameData = null, selected = null, roomChannel = null;
+
+function showView(id) {
+  ["login-view", "lobby-view", "game-view"].forEach(function(v) {
+    document.getElementById(v).style.display = (v === id) ? (v === "game-view" ? "flex" : "block") : "none";
+  });
+}
+
+async function signIn() {
+  document.getElementById("login-msg").textContent = "正在跳转 Google 登录...";
+  var res = await sb.auth.signInWithOAuth({
+    provider: "google",
+    options: { redirectTo: window.location.origin + window.location.pathname, queryParams: { prompt: "select_account" } }
+  });
+  if (res.error) document.getElementById("login-msg").textContent = res.error.message;
+}
+
+async function signOut() {
+  await sb.auth.signOut();
+  currentUser = null;
+  showView("login-view");
+  document.getElementById("login-sub").textContent = "请使用 Google 账号登录开始对弈";
+  document.getElementById("google-btn").style.display = "flex";
+}
+
+sb.auth.onAuthStateChange(function(event, session) {
+  if (session && session.user) {
+    currentUser = session.user;
+    if (window.location.hash.includes("access_token")) {
+      window.history.replaceState({}, "", window.location.pathname + window.location.search);
+    }
+    document.getElementById("lobby-email").textContent = currentUser.email;
+    var urlRoom = new URLSearchParams(window.location.search).get("room");
+    if (urlRoom && !currentRoom) {
+      document.getElementById("room-input").value = urlRoom.toUpperCase();
+      joinRoom();
+    } else if (!currentRoom) {
+      showView("lobby-view");
+    }
+  } else {
+    showView("login-view");
+    document.getElementById("login-sub").textContent = "请使用 Google 账号登录开始对弈";
+    document.getElementById("google-btn").style.display = "flex";
+  }
+});
+
+// === 2. BANQI (HALF-BOARD BLIND XIANGQI) RULES ===
+var LABELS = {
+  rK: "帅", rA: "仕", rE: "相", rR: "车", rH: "马", rC: "炮", rP: "兵",
+  bK: "将", bA: "士", bE: "象", bR: "车", bH: "马", bC: "炮", bP: "卒"
+};
+var RANK = { K: 7, A: 6, E: 5, R: 4, H: 3, C: 2, P: 1 };
+
+function createBanqiBoard() {
+  var list = [
+    "rK","rA","rA","rE","rE","rR","rR","rH","rH","rC","rC","rP","rP","rP","rP","rP",
+    "bK","bA","bA","bE","bE","bR","bR","bH","bH","bC","bC","bP","bP","bP","bP","bP"
+  ];
+  for (var i = list.length - 1; i > 0; i--) {
+    var j = Math.floor(Math.random() * (i + 1));
+    var tmp = list[i]; list[i] = list[j]; list[j] = tmp;
+  }
+  return list.map(function(p) { return { p: p, open: false }; });
+}
+
+function canCapture(att, def) {
+  if (att[0] === def[0]) return false;
+  var aType = att[1], dType = def[1];
+  if (aType === "C") return true; // Cannon captures any piece by jumping
+  if (aType === "P" && dType === "K") return true; // Pawn captures General
+  if (aType === "K" && dType === "P") return false; // General cannot capture Pawn
+  return RANK[aType] >= RANK[dType];
+}
+
+function isValidMove(cells, fromIdx, toIdx) {
+  var src = cells[fromIdx], dst = cells[toIdx];
+  if (!src || !src.open) return false;
+  var r1 = Math.floor(fromIdx / 8), c1 = fromIdx % 8;
+  var r2 = Math.floor(toIdx / 8), c2 = toIdx % 8;
+  var dist = Math.abs(r1 - r2) + Math.abs(c1 - c2);
+
+  // Cannon jumping capture
+  if (src.p[1] === "C" && dst && dst.open && dst.p[0] !== src.p[0]) {
+    if (r1 !== r2 && c1 !== c2) return false;
+    var count = 0;
+    if (r1 === r2) {
+      for (var c = Math.min(c1, c2) + 1; c < Math.max(c1, c2); c++) if (cells[r1 * 8 + c]) count++;
+    } else {
+      for (var r = Math.min(r1, r2) + 1; r < Math.max(r1, r2); r++) if (cells[r * 8 + c1]) count++;
+    }
+    return count === 1;
+  }
+
+  // Normal 1-step adjacent move or capture
+  if (dist !== 1) return false;
+  if (!dst) return true;
+  if (!dst.open) return false;
+  return canCapture(src.p, dst.p);
+}
+
+function checkWinner(cells, redEmail, blackEmail) {
+  var rAlive = 0, bAlive = 0;
+  cells.forEach(function(cell) {
+    if (cell) {
+      if (cell.p[0] === "r") rAlive++;
+      else bAlive++;
+    }
+  });
+  if (rAlive === 0) return blackEmail;
+  if (bAlive === 0) return redEmail;
+  return null;
+}
+// === 3. MULTIPLAYER ROOMS (SUPABASE REALTIME) ===
+async function createRoom() {
+  var code = Math.random().toString(36).substring(2, 6).toUpperCase();
+  var state = { type: "banqi", p1: currentUser.email, p2: null, red: null, black: null, cells: createBanqiBoard(), last: null };
+  var payload = { id: code, red_email: currentUser.email, black_email: null, board: state, turn: "p1", winner: null, last_move: null };
+  var res = await sb.from("games").insert(payload);
+  if (res.error) return document.getElementById("lobby-msg").textContent = "创建失败：" + res.error.message;
+  enterRoom(code, payload);
+}
+
+async function joinRoom() {
+  var code = document.getElementById("room-input").value.trim().toUpperCase();
+  if (code.length < 4) return document.getElementById("lobby-msg").textContent = "请输入4位房间号！";
+  var res = await sb.from("games").select("*").eq("id", code).single();
+  if (res.error || !res.data || res.data.board.type !== "banqi") {
+    return document.getElementById("lobby-msg").textContent = "找不到该暗棋房间号！";
+  }
+  var g = res.data, st = g.board;
+  if (st.p1 !== currentUser.email && st.p2 !== currentUser.email && !st.p2) {
+    st.p2 = currentUser.email;
+    await sb.from("games").update({ black_email: currentUser.email, board: st }).eq("id", code);
+  }
+  enterRoom(code, g);
+}
+
+function enterRoom(code, data) {
+  currentRoom = code; gameData = data; selected = null;
+  window.history.replaceState({}, "", "?room=" + code);
+  document.getElementById("room-code-text").textContent = code;
+  showView("game-view");
+  renderGame();
+
+  if (roomChannel) sb.removeChannel(roomChannel);
+  roomChannel = sb.channel("banqi-" + code)
+    .on("postgres_changes", { event: "UPDATE", schema: "public", table: "games", filter: "id=eq." + code }, function(payload) {
+      gameData = payload.new;
+      selected = null;
+      renderGame();
+    }).subscribe();
+}
+
+function leaveRoom() {
+  if (roomChannel) sb.removeChannel(roomChannel);
+  currentRoom = null; gameData = null; selected = null;
+  window.history.replaceState({}, "", window.location.pathname);
+  showView("lobby-view");
+}
+
+function copyInvite() {
+  navigator.clipboard.writeText(window.location.href);
+  alert("暗棋邀请链接已复制！发送给好友即可加入房间 " + currentRoom);
+}
+
+// === 4. RENDER & PLAY ===
+function getTagHtml(st, email) {
+  if (!email) return "";
+  if (st.red === email) return '<span class="tag-red">执红</span>';
+  if (st.black === email) return '<span class="tag-black">执黑</span>';
+  return '<span style="font-size:12px;color:#94a3b8;">未定色</span>';
+}
+
+function renderGame() {
+  var st = gameData.board;
+  var meIsP2 = (st.p2 === currentUser.email);
+  var topEmail = meIsP2 ? st.p1 : st.p2;
+  var botEmail = meIsP2 ? st.p2 : st.p1;
+  var topRole = meIsP2 ? "p1" : "p2";
+  var botRole = meIsP2 ? "p2" : "p1";
+
+  document.getElementById("top-name").textContent = topEmail || "等待对手加入...";
+  document.getElementById("top-tag").innerHTML = getTagHtml(st, topEmail);
+  document.getElementById("bottom-name").textContent = botEmail || "观战中";
+  document.getElementById("bottom-tag").innerHTML = getTagHtml(st, botEmail);
+
+  document.getElementById("top-player").className = "player-bar" + (gameData.turn === topRole && !gameData.winner ? " active-turn" : "");
+  document.getElementById("bottom-player").className = "player-bar" + (gameData.turn === botRole && !gameData.winner ? " active-turn" : "");
+
+  var myRole = (st.p1 === currentUser.email) ? "p1" : (st.p2 === currentUser.email ? "p2" : "spec");
+  var banner = document.getElementById("banner");
+  if (gameData.winner) banner.textContent = "🏆 游戏结束！获胜者：" + gameData.winner;
+  else if (!st.p2) banner.textContent = "⏳ 等待对手输入房号 " + currentRoom + " 加入...";
+  else banner.textContent = (gameData.turn === myRole ? "👉 轮到你操作（点击暗子翻开，或移动己方棋子）" : "⏳ 等待对手操作...");
+
+  var boardEl = document.getElementById("board"), html = "";
+  for (var i = 0; i < 32; i++) {
+    var cell = st.cells[i];
+    var isLast = st.last && (st.last.from === i || st.last.to === i);
+    html += '<div class="cell' + (isLast ? ' last-move' : '') + '" onclick="onSquareClick(' + i + ')">';
+    if (cell) {
+      if (!cell.open) {
+        html += '<div class="piece hidden">？</div>';
+      } else {
+        var cls = "piece " + (cell.p[0] === "r" ? "red" : "black") + (selected === i ? " selected" : "");
+        html += '<div class="' + cls + '">' + LABELS[cell.p] + '</div>';
+      }
+    }
+    html += '</div>';
+  }
+  boardEl.innerHTML = html;
+}
+
+async function onSquareClick(idx) {
+  if (!gameData || gameData.winner) return;
+  var st = gameData.board;
+  var myRole = (st.p1 === currentUser.email) ? "p1" : (st.p2 === currentUser.email ? "p2" : null);
+  if (!myRole || !st.p2 || gameData.turn !== myRole) return;
+
+  var cell = st.cells[idx];
+  var myColor = (st.red === currentUser.email) ? "r" : (st.black === currentUser.email ? "b" : null);
+
+  // 1. Flip a face-down piece
+  if (cell && !cell.open) {
+    cell.open = true;
+    if (!myColor) {
+      var flippedColor = cell.p[0];
+      var oppEmail = (myRole === "p1") ? st.p2 : st.p1;
+      if (flippedColor === "r") { st.red = currentUser.email; st.black = oppEmail; }
+      else { st.black = currentUser.email; st.red = oppEmail; }
+    }
+    st.last = { from: idx, to: idx };
+    var nextTurn = (myRole === "p1") ? "p2" : "p1";
+    selected = null;
+    gameData.turn = nextTurn;
+    renderGame();
+    await sb.from("games").update({ board: st, turn: nextTurn, updated_at: new Date().toISOString() }).eq("id", currentRoom);
+    return;
+  }
+
+  // 2. Select own face-up piece
+  if (cell && cell.open && myColor && cell.p[0] === myColor) {
+    selected = (selected === idx) ? null : idx;
+    return renderGame();
+  }
+
+  // 3. Move or capture with selected piece
+  if (selected !== null && isValidMove(st.cells, selected, idx)) {
+    st.cells[idx] = st.cells[selected];
+    st.cells[selected] = null;
+    st.last = { from: selected, to: idx };
+    var nextTurn = (myRole === "p1") ? "p2" : "p1";
+    var winner = checkWinner(st.cells, st.red, st.black);
+    selected = null;
+    gameData.turn = nextTurn;
+    gameData.winner = winner;
+    renderGame();
+    await sb.from("games").update({ board: st, turn: nextTurn, winner: winner, updated_at: new Date().toISOString() }).eq("id", currentRoom);
+  }
+}
+</script>
+</body>
+</html>
+
